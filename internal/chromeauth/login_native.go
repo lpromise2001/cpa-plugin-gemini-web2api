@@ -357,9 +357,6 @@ func RunIncognitoLogin(ctx context.Context, req IsolatedLoginRequest) (IsolatedL
 		storagePath = filepath.Join(req.OutputDir, accountID, storageFileName)
 		state.Metadata = auth.Inherit(storagePath, state.Metadata)
 	}
-	if !gemini.IsChromeVersion(state.Metadata.Chrome) {
-		state.Metadata.Chrome = gemini.PickChromeVersion()
-	}
 	if storagePath != "" {
 		file, err := auth.New(storagePath, state)
 		if err != nil {

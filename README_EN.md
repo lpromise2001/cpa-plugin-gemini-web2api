@@ -21,7 +21,7 @@
 - **Pure Go Native Shared Library · Zero External Runtime Dependencies**: Uses `Mag1cFall/fhttp` and `bogdanfinn/tls-client` to emulate Chrome 142–157 TLS/HTTP2 fingerprints (including `x-sec-ch-ua-not-a-border` and weighted version pools) directly inside the compiled shared library (`.dylib` / `.so` / `.dll`)—no Python, Node.js, Playwright, or headless browser required.
 - **Full Google Gemini Web Model & Feature Coverage**:
   - **Core Chat & Reasoning Models**: `gemini-default`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`, `gemini-4-carbon`, `gemini-4-argon` (with persistent upstream model-rename tracking, `google/` & `models/` prefix compatibility, and custom model mappings), with Thinking Level controls.
-  - **Feature Variants & Multimodal**: `gemini-3.1-flash-image` (image generation & editing), `gemini-video` (Veo video generation), `gemini-music` (Lyria music), `gemini-canvas`, `gemini-deep-research`, `gemini-guided-learning`, and audio TTS/STT (`/v1/audio/*`).
+  - **Feature Variants & Multimodal**: `gemini-3.1-flash-image` (image generation & editing), `gemini-gif` (animated GIF generation), `gemini-video` (Veo video generation), `gemini-music` (Lyria music), `gemini-canvas`, `gemini-deep-research`, `gemini-guided-learning`, and audio TTS/STT (`/v1/audio/*`).
   - **Extended Endpoints**: Interactions API (`/v1/interactions`, `/v1beta/interactions`), Gemini Context Caching (`/v1/cachedContents`, `/v1beta/cachedContents`), OpenAI Responses API, and MCP endpoint.
 - **Keyless Guest Session + Multi-Source Google Account Pool**:
   - Out-of-the-box **keyless Guest session** support;
@@ -65,11 +65,11 @@ Open the CLIProxyAPI Management Center (or EasyCLIProxyAPI desktop app), navigat
 
 ### Option 2: Download Prebuilt Binary from GitHub Releases
 1. Download the archive for your platform from [Releases](https://github.com/jianli9158/cpa-plugin-gemini-web2api/releases):
-   - macOS Apple Silicon: `gemini-web2api_1.0.12_darwin_arm64.zip`
-   - macOS Intel: `gemini-web2api_1.0.12_darwin_amd64.zip`
-   - Linux x86_64: `gemini-web2api_1.0.12_linux_amd64.zip`
-   - Linux ARM64: `gemini-web2api_1.0.12_linux_arm64.zip`
-   - Windows x86_64: `gemini-web2api_1.0.12_windows_amd64.zip`
+   - macOS Apple Silicon: `gemini-web2api_1.0.13_darwin_arm64.zip`
+   - macOS Intel: `gemini-web2api_1.0.13_darwin_amd64.zip`
+   - Linux x86_64: `gemini-web2api_1.0.13_linux_amd64.zip`
+   - Linux ARM64: `gemini-web2api_1.0.13_linux_arm64.zip`
+   - Windows x86_64: `gemini-web2api_1.0.13_windows_amd64.zip`
 2. Extract the dynamic library (`gemini-web2api.dylib` / `gemini-web2api.so` / `gemini-web2api.dll`) into CLIProxyAPI's plugin directory:
    ```text
    plugins/<goos>/<goarch>/gemini-web2api.{dylib,so,dll}

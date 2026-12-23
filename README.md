@@ -21,7 +21,7 @@
 - **纯 Go 原生编译 · 零外部运行时依赖**：基于 `Mag1cFall/fhttp` 与 `bogdanfinn/tls-client` 按真实市场份额分配并模拟 Chrome 142–157 TLS/HTTP2 指纹（含 `x-sec-ch-ua-not-a-border`、`Sec-CH-UA` 与平台指纹），直接编译为原生共享库（`.dylib` / `.so` / `.dll`），无需 Python、Node.js、Playwright 或无头浏览器。
 - **全功能 Google Gemini Web 模型与能力接入**：
   - **核心对话与推理模型**：支持 `gemini-default`、`gemini-3.8-flash`、`gemini-3.5-flash-lite`、`gemini-4-carbon`、`gemini-4-argon`（含自动跟踪官网模型改名、`google/` 与 `models/` 前缀兼容及自定义模型映射），支持思维链（Thinking Levels）控制。
-  - **专属功能变体与多模态**：支持 `gemini-3.1-flash-image`（绘图生成/编辑）、`gemini-video`（Veo 视频生成）、`gemini-music`（Lyria 音乐）、`gemini-canvas`、`gemini-deep-research`（深度研究）、`gemini-guided-learning` 以及语音 TTS/STT（`/v1/audio/*`）。
+  - **专属功能变体与多模态**：支持 `gemini-3.1-flash-image`（绘图生成/编辑）、`gemini-gif`（动图生成）、`gemini-video`（Veo 视频生成）、`gemini-music`（Lyria 音乐）、`gemini-canvas`、`gemini-deep-research`（深度研究）、`gemini-guided-learning` 以及语音 TTS/STT（`/v1/audio/*`）。
   - **扩展协议与上下文能力**：支持 Interactions API（`/v1/interactions`、`/v1beta/interactions`）、Gemini Context Caching（`/v1/cachedContents`、`/v1beta/cachedContents`）、OpenAI Responses API 与 MCP 协议端点。
 - **免登录访客会话 + 多源 Google 账号池**：
   - 支持**免登录访客（Guest）会话**开箱即用；
@@ -65,11 +65,11 @@ flowchart LR
 
 ### 方式二：从 GitHub Releases 下载预编译包
 1. 前往 [Releases](https://github.com/jianli9158/cpa-plugin-gemini-web2api/releases) 下载对应平台的压缩包：
-   - macOS Apple Silicon: `gemini-web2api_1.0.12_darwin_arm64.zip`
-   - macOS Intel: `gemini-web2api_1.0.12_darwin_amd64.zip`
-   - Linux x86_64: `gemini-web2api_1.0.12_linux_amd64.zip`
-   - Linux ARM64: `gemini-web2api_1.0.12_linux_arm64.zip`
-   - Windows x86_64: `gemini-web2api_1.0.12_windows_amd64.zip`
+   - macOS Apple Silicon: `gemini-web2api_1.0.13_darwin_arm64.zip`
+   - macOS Intel: `gemini-web2api_1.0.13_darwin_amd64.zip`
+   - Linux x86_64: `gemini-web2api_1.0.13_linux_amd64.zip`
+   - Linux ARM64: `gemini-web2api_1.0.13_linux_arm64.zip`
+   - Windows x86_64: `gemini-web2api_1.0.13_windows_amd64.zip`
 2. 解压出动态库文件（`gemini-web2api.dylib` / `gemini-web2api.so` / `gemini-web2api.dll`），放入 CLIProxyAPI 的插件目录：
    ```text
    plugins/<goos>/<goarch>/gemini-web2api.{dylib,so,dll}

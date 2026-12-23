@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+
 	"github.com/Mag1cFall/Gemini-Web2API/internal/auth"
 	"github.com/Mag1cFall/Gemini-Web2API/internal/balancer"
 	"github.com/Mag1cFall/Gemini-Web2API/internal/chromeauth"
@@ -57,7 +58,12 @@ type Manager struct {
 	proxyCheck chan struct{}
 	// guestMu 串行化访客会话的重启
 	guestMu sync.Mutex
+	// initSlots 是各出口（代理 URL，直连为空）同时进行的账号初始化名额，由 mu 保护
+	initSlots map[string]chan struct{}
 }
+
+// initsPerExit 是同一出口上同时进行的账号初始化数
+const initsPerExit = 2
 
 type managed struct {
 	account   auth.LoadedAccount
@@ -293,29 +299,15 @@ func (m *Manager) handover(accountID string, client *gemini.Client, previous *ma
 	}
 }
 
+// chromeVersionFor 返回账号当前应使用的 Chrome 主版本，由测试替换以模拟跨版本切换日
+var chromeVersionFor = gemini.ChromeVersion
+
 // launch 创建账号客户端并启动其生命周期，firstDone 在首轮初始化结束或账号停用时调用；有认证文件的账号以文件当前的 Cookie、续签材料与设置启动；previous 不为 nil 时它在新客户端首轮初始化结束前继续处理请求
 func (m *Manager) launch(account auth.LoadedAccount, previous *managed, firstDoneCh chan struct{}, firstDone func()) {
 	if account.File != nil {
 		account = account.File.Account()
 	}
-	proxy, source := m.accountProxy(account)
-	account.ProxyURL = proxy
-	info := balancer.AccountInfo{Source: "cookie", Profile: account.Profile, Proxy: proxy, ProxySource: source}
-	if account.OAuth != nil {
-		info.Source = "chrome"
-	}
-	if account.File != nil {
-		info.Path = account.File.Path()
-	}
-	if previous == nil {
-		m.pool.Register(account.ID, info, account.Disabled)
-	} else {
-		m.pool.SetInfo(account.ID, info)
-	}
-	m.mu.Lock()
-	if _, exists := m.accounts[account.ID]; !exists {
-		m.order = append(m.order, account.ID)
-	}
+	account.Source.Chrome = chromeVersionFor(account.ID)
 	if firstDoneCh == nil {
 		firstDoneCh = make(chan struct{})
 		orig := firstDone
@@ -327,16 +319,14 @@ func (m *Manager) launch(account auth.LoadedAccount, previous *managed, firstDon
 			}
 		}
 	}
-	entry := &managed{account: account, firstDone: firstDoneCh}
-	m.accounts[account.ID] = entry
-	settings := m.settings
-	m.mu.Unlock()
+	account, entry := m.register(account, previous, firstDoneCh)
 	if account.Disabled {
 		m.handover(account.ID, nil, previous)
 		firstDone()
 		return
 	}
 
+	settings := m.Settings()
 	account.Source.Concurrency = settings.Concurrency
 	client, err := gemini.NewClient(account.Source, account.ProxyURL, settings.SaveHistory)
 	if err != nil {
@@ -349,12 +339,60 @@ func (m *Manager) launch(account auth.LoadedAccount, previous *managed, firstDon
 	if previous == nil {
 		m.pool.SetClient(account.ID, client)
 	}
+	m.start(entry, func(ctx context.Context) {
+		m.run(ctx, account, client, previous, firstDone)
+	})
+}
+
+// register 为账号分配代理并在账号池登记（previous 为 nil）或更新它的信息，返回带实际代理的账号与写入管理表的条目
+func (m *Manager) register(account auth.LoadedAccount, previous *managed, firstDoneCh chan struct{}) (auth.LoadedAccount, *managed) {
+	proxy, source := m.accountProxy(account)
+	account.ProxyURL = proxy
+	info := balancer.AccountInfo{Source: "cookie", Profile: account.Profile, Proxy: proxy, ProxySource: source}
+	if account.File != nil {
+		info.Path = account.File.Path()
+	}
+	if account.OAuth != nil {
+		info.Source = "chrome"
+	}
+	if previous == nil {
+		m.pool.Register(account.ID, info, account.Disabled)
+	} else {
+		m.pool.SetInfo(account.ID, info)
+	}
+	entry := &managed{account: account, firstDone: firstDoneCh}
+	m.mu.Lock()
+	if _, exists := m.accounts[account.ID]; !exists {
+		m.order = append(m.order, account.ID)
+	}
+	m.accounts[account.ID] = entry
+	m.mu.Unlock()
+	return account, entry
+}
+
+// start 在 m.ctx 下启动账号生命周期 run，停止函数与结束信号记入 entry
+func (m *Manager) start(entry *managed, run func(ctx context.Context)) {
 	ctx, cancel := context.WithCancel(m.ctx)
 	entry.cancel, entry.done = cancel, make(chan struct{})
 	go func() {
 		defer close(entry.done)
-		m.run(ctx, account, client, previous, firstDone)
+		run(ctx)
 	}()
+}
+
+// initSlot 返回出口 proxy 上的账号初始化名额
+func (m *Manager) initSlot(proxy string) chan struct{} {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.initSlots == nil {
+		m.initSlots = make(map[string]chan struct{})
+	}
+	slot := m.initSlots[proxy]
+	if slot == nil {
+		slot = make(chan struct{}, initsPerExit)
+		m.initSlots[proxy] = slot
+	}
+	return slot
 }
 
 // networkRetryInterval 是连接失败或初始化超时后重新初始化的间隔上限
@@ -378,7 +416,7 @@ func (m *Manager) run(ctx context.Context, account auth.LoadedAccount, client *g
 	for {
 		settings := m.Settings()
 		started := time.Now()
-		err := initialize(ctx, client, settings.InitTimeout)
+		err := m.initialize(ctx, client, account.ProxyURL, settings.InitTimeout)
 		if ctx.Err() != nil {
 			return
 		}
@@ -392,6 +430,9 @@ func (m *Manager) run(ctx context.Context, account auth.LoadedAccount, client *g
 		}
 		err = withAccountProxyHint(account.ProxyURL, err)
 		retry := retryInterval(settings.RetryInterval, err)
+		if gemini.IsAuthenticationError(err) && account.OAuth == nil {
+			retry = max(retry, time.Hour)
+		}
 		if m.pool.MarkFailed(account.ID, err) {
 			logging.Error(account.ID, "账号初始化失败", "耗时", time.Since(started), "下次重试", retry, "错误", err)
 		} else {
@@ -403,7 +444,11 @@ func (m *Manager) run(ctx context.Context, account auth.LoadedAccount, client *g
 		}
 	}
 	first()
+	m.runRotation(ctx, account, client)
+}
 
+// runRotation 在账号首轮初始化完成后按轮换间隔持续轮换 Cookie，直到 ctx 结束或需要切换 Chrome 主版本
+func (m *Manager) runRotation(ctx context.Context, account auth.LoadedAccount, client *gemini.Client) {
 	rotator := gemini.NewCookieRotator(client)
 	for {
 		if !m.waitCaptchaCooldown(ctx, account.ID) {
@@ -423,8 +468,15 @@ func (m *Manager) run(ctx context.Context, account auth.LoadedAccount, client *g
 			if state == balancer.StateAuthRequired || state == balancer.StateUnavailable {
 				m.pool.MarkReady(account.ID)
 				logging.Info(account.ID, "账号恢复就绪", "耗时", time.Since(started))
+			} else {
+				m.pool.ClearBackgroundError(account.ID)
 			}
 			logging.Debug(account.ID, "Cookie 轮换完成", "耗时", time.Since(started), "下次", next)
+			if target := chromeVersionFor(account.ID); target != client.ChromeVersion() {
+				logging.Info(account.ID, "Chrome 版本池前进，替换账号客户端", "旧版本", client.ChromeVersion(), "新版本", target)
+				go m.replaceClient(account.ID, client)
+				return
+			}
 		case rotationTooSoon(err):
 			logging.Debug(account.ID, "Cookie 轮换过早", "下次", next)
 		case gemini.IsAuthenticationError(err):
@@ -449,6 +501,24 @@ func (m *Manager) run(ctx context.Context, account auth.LoadedAccount, client *g
 			return
 		}
 	}
+}
+
+// replaceClient 在账号的 Chrome 主版本前进后整体替换客户端，新客户端首轮初始化结束前旧客户端继续处理请求
+func (m *Manager) replaceClient(accountID string, previous *gemini.Client) {
+	if m.ctx.Err() != nil {
+		return
+	}
+	defer m.operate(accountID)()
+	if m.ctx.Err() != nil {
+		return
+	}
+	m.mu.Lock()
+	entry := m.accounts[accountID]
+	m.mu.Unlock()
+	if entry == nil || entry.account.Disabled || m.pool.Client(accountID) != previous {
+		return
+	}
+	_ = m.await(func(firstDone func()) { m.launch(entry.account, entry, nil, firstDone) })
 }
 
 // rotationJitter 是周期轮换的随机错峰上限，避免同一出口的多个账号同时发出轮换与重读请求
@@ -481,6 +551,18 @@ func (m *Manager) waitCaptchaCooldown(ctx context.Context, accountID string) boo
 		case <-timer.C:
 		}
 	}
+}
+
+// initialize 占用出口 proxy 上的一个初始化名额后，在 timeout 内完成客户端首页与用量初始化
+func (m *Manager) initialize(ctx context.Context, client *gemini.Client, proxy string, timeout time.Duration) error {
+	slot := m.initSlot(proxy)
+	select {
+	case slot <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-slot }()
+	return initialize(ctx, client, timeout)
 }
 
 // initialize 读取首页参数、模型目录、偏好与用量；官网不提供该账号用量数据时（例如 Google Workspace 账号）照常就绪
@@ -603,6 +685,7 @@ func (m *Manager) Remove(accountID string) error {
 	}
 	m.mu.Unlock()
 	if entry.account.File != nil {
+		entry.account.File.Detach()
 		path := entry.account.File.Path()
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("删除认证状态 %s: %w", path, err)
@@ -636,9 +719,13 @@ func (m *Manager) SetEnabled(accountID string, enabled bool) error {
 	return m.restart(entry.account)
 }
 
-// SetProxy 修改账号固定代理并重新初始化账号，空值表示从代理池分配，direct 表示直连
+// SetProxy 修改账号固定代理并重新初始化账号，空值表示从代理池分配，direct 表示直连，pool: 前缀按代理池条目唯一标识解析为真实地址
 func (m *Manager) SetProxy(accountID string, proxy string) error {
-	proxy = strings.TrimSpace(proxy)
+	resolved, err := m.ResolveProxy(proxy)
+	if err != nil {
+		return err
+	}
+	proxy = resolved
 	if proxy != "" && proxy != proxypool.Direct {
 		if _, err := chromeauth.ValidateProxy(proxy); err != nil {
 			return err
@@ -672,6 +759,7 @@ func (m *Manager) TemporaryClient(ctx context.Context, accountID string) (*gemin
 	if account.File != nil {
 		account = account.File.Account()
 	}
+	account.Source.Chrome = chromeVersionFor(account.ID)
 	proxy := fixedProxy(account)
 	switch proxy {
 	case "":
@@ -685,7 +773,7 @@ func (m *Manager) TemporaryClient(ctx context.Context, accountID string) (*gemin
 	if err != nil {
 		return nil, err
 	}
-	if err := initialize(ctx, client, settings.InitTimeout); err != nil {
+	if err := m.initialize(ctx, client, proxy, settings.InitTimeout); err != nil {
 		client.CloseIdleConnections()
 		return nil, withAccountProxyHint(proxy, err)
 	}
@@ -786,7 +874,11 @@ func (m *Manager) IDs() []string {
 
 // ImportCookie 从 Cookie Header、浏览器导出的 JSON 或 Netscape cookies.txt 导入账号并启动
 func (m *Manager) ImportCookie(ctx context.Context, cookies string, id string, proxy string, authUser int) (string, error) {
-	path, _, err := chromeauth.ImportCookies(ctx, chromeauth.CookieImportOptions{Cookies: cookies, ID: id, Output: m.Settings().AuthDir, Proxy: proxy, RequestProxy: m.importProxy(), AuthUser: authUser})
+	resolvedProxy, err := m.ResolveProxy(proxy)
+	if err != nil {
+		return "", err
+	}
+	path, _, err := chromeauth.ImportCookies(ctx, chromeauth.CookieImportOptions{Cookies: cookies, ID: id, Output: m.Settings().AuthDir, Proxy: resolvedProxy, RequestProxy: m.importProxy(), AuthUser: authUser})
 	if err != nil {
 		return "", err
 	}
@@ -805,6 +897,12 @@ func (m *Manager) ImportState(data []byte) (string, error) {
 	file, err := auth.New(path, state)
 	if err != nil {
 		return "", err
+	}
+	m.mu.Lock()
+	existing := m.accounts[state.Metadata.ID]
+	m.mu.Unlock()
+	if existing != nil && existing.account.File != nil {
+		existing.account.File.Detach()
 	}
 	if err := file.Write(); err != nil {
 		return "", err
@@ -827,6 +925,9 @@ func (m *Manager) addFile(path string) (string, error) {
 		m.mu.Lock()
 		previous := m.accounts[account.ID]
 		m.mu.Unlock()
+		if previous != nil && previous.account.File != nil && previous.account.File != account.File {
+			previous.account.File.Detach()
+		}
 		logging.Info(account.ID, "账号认证已更新")
 		return account.ID, m.await(func(firstDone func()) { m.launch(account, previous, nil, firstDone) })
 	}
@@ -842,6 +943,9 @@ func (m *Manager) SetPairingRenewal(accountID string, digest string) error {
 	if entry == nil {
 		return fmt.Errorf("账号 %q 不存在", accountID)
 	}
+	if entry.account.File == nil {
+		return nil
+	}
 	return entry.account.File.SetPairingRenewal(digest)
 }
 
@@ -851,6 +955,9 @@ func (m *Manager) PairingRenewal(accountID string) string {
 	entry := m.accounts[accountID]
 	m.mu.Unlock()
 	if entry == nil {
+		return ""
+	}
+	if entry.account.File == nil {
 		return ""
 	}
 	return entry.account.File.Metadata().PairingRenewal
