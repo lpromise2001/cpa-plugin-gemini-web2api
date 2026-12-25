@@ -297,6 +297,36 @@ func (p *Plugin) handleRegister(raw []byte) (any, error) {
 					Description: "Comma-separated model IDs eligible for first-event backup hedging",
 				},
 				{
+					Name:        "first_event_timeout",
+					Type:        pluginapi.ConfigFieldTypeString,
+					Default:     config.Defaults["FIRST_EVENT_TIMEOUT"],
+					Description: "Maximum wait for the first upstream event per attempt (off or positive seconds)",
+				},
+				{
+					Name:        "task_thinking",
+					Type:        pluginapi.ConfigFieldTypeBoolean,
+					Default:     false,
+					Description: "Expose Chat thinking levels on -task models and allow explicit thinking levels on -task requests",
+				},
+				{
+					Name:        "max_account_switches",
+					Type:        pluginapi.ConfigFieldTypeString,
+					Default:     "",
+					Description: "Maximum account switches per request on non-quota failures (empty tries every available account; 0 disables switching)",
+				},
+				{
+					Name:        "max_quota_switches",
+					Type:        pluginapi.ConfigFieldTypeString,
+					Default:     "off",
+					Description: "Maximum account switches per request on quota exhaustion (off unlimited, 0 disables switching, or positive limit)",
+				},
+				{
+					Name:        "account_switch_interval",
+					Type:        pluginapi.ConfigFieldTypeString,
+					Default:     "off",
+					Description: "Minimum interval before switching accounts within one request (off or positive seconds)",
+				},
+				{
 					Name:        "hidden_models",
 					Type:        pluginapi.ConfigFieldTypeString,
 					Default:     config.Defaults["HIDDEN_MODELS"],

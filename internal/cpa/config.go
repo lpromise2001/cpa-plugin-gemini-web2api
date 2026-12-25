@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -35,6 +36,11 @@ type PluginConfig struct {
 	InitTimeout           string            `json:"init_timeout" yaml:"init_timeout"`
 	FirstEventHedge       string            `json:"first_event_hedge" yaml:"first_event_hedge"`
 	FirstEventHedgeModels string            `json:"first_event_hedge_models" yaml:"first_event_hedge_models"`
+	FirstEventTimeout     string            `json:"first_event_timeout" yaml:"first_event_timeout"`
+	TaskThinking          *bool             `json:"task_thinking" yaml:"task_thinking"`
+	MaxAccountSwitches    string            `json:"max_account_switches" yaml:"max_account_switches"`
+	MaxQuotaSwitches      string            `json:"max_quota_switches" yaml:"max_quota_switches"`
+	AccountSwitchInterval string            `json:"account_switch_interval" yaml:"account_switch_interval"`
 	PerAccountConcurrency *int              `json:"per_account_concurrency" yaml:"per_account_concurrency"`
 	RoutingStrategy       string            `json:"routing_strategy" yaml:"routing_strategy"`
 	AccountOrder          string            `json:"account_order" yaml:"account_order"`
@@ -112,6 +118,21 @@ func ParsePluginConfig(raw []byte) (PluginConfig, config.Config, string, error) 
 			}
 			if pcfg.FirstEventHedgeModels == "" {
 				pcfg.FirstEventHedgeModels = opt.FirstEventHedgeModels
+			}
+			if pcfg.FirstEventTimeout == "" {
+				pcfg.FirstEventTimeout = opt.FirstEventTimeout
+			}
+			if pcfg.TaskThinking == nil {
+				pcfg.TaskThinking = opt.TaskThinking
+			}
+			if pcfg.MaxAccountSwitches == "" {
+				pcfg.MaxAccountSwitches = opt.MaxAccountSwitches
+			}
+			if pcfg.MaxQuotaSwitches == "" {
+				pcfg.MaxQuotaSwitches = opt.MaxQuotaSwitches
+			}
+			if pcfg.AccountSwitchInterval == "" {
+				pcfg.AccountSwitchInterval = opt.AccountSwitchInterval
 			}
 			if pcfg.PerAccountConcurrency == nil {
 				pcfg.PerAccountConcurrency = opt.PerAccountConcurrency
@@ -214,6 +235,15 @@ func ParsePluginConfig(raw []byte) (PluginConfig, config.Config, string, error) 
 	if s := strings.TrimSpace(pcfg.FirstEventHedgeModels); s != "" {
 		firstEventHedgeModels = config.SplitList(s)
 	}
+	firstEventTimeout := normalizeSecondsOrOff(pcfg.FirstEventTimeout)
+	maxAccountSwitches := strings.TrimSpace(pcfg.MaxAccountSwitches)
+	if n, err := strconv.Atoi(maxAccountSwitches); err != nil || n < 0 {
+		maxAccountSwitches = ""
+	} else {
+		maxAccountSwitches = strconv.Itoa(n)
+	}
+	maxQuotaSwitches := normalizeOffOrNonNegative(pcfg.MaxQuotaSwitches)
+	accountSwitchInterval := normalizeSecondsOrOff(pcfg.AccountSwitchInterval)
 	concurrency := 2
 	if pcfg.PerAccountConcurrency != nil && *pcfg.PerAccountConcurrency > 0 {
 		concurrency = *pcfg.PerAccountConcurrency
@@ -273,6 +303,11 @@ func ParsePluginConfig(raw []byte) (PluginConfig, config.Config, string, error) 
 		InitTimeout:           initTimeout,
 		FirstEventHedge:       firstEventHedge,
 		FirstEventHedgeModels: firstEventHedgeModels,
+		FirstEventTimeout:     firstEventTimeout,
+		TaskThinking:          boolOrDefault(pcfg.TaskThinking, false),
+		MaxAccountSwitches:    config.ParseAccountSwitches(maxAccountSwitches),
+		MaxQuotaSwitches:      maxQuotaSwitches,
+		AccountSwitchInterval: accountSwitchInterval,
 		AccountOrder:          accountOrder,
 		ModelAccounts:         modelAccounts,
 		ModelMapping:          modelMapping,
@@ -293,6 +328,25 @@ func ParsePluginConfig(raw []byte) (PluginConfig, config.Config, string, error) 
 	pcfg.AccountsDir = accountsDir
 	pcfg.ModelPrefix = strings.TrimSpace(pcfg.ModelPrefix)
 	return pcfg, cfg, dataDir, nil
+}
+
+func normalizeSecondsOrOff(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if n, err := strconv.Atoi(value); err == nil && n > 0 {
+		return strconv.Itoa(n)
+	}
+	return "off"
+}
+
+func normalizeOffOrNonNegative(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == "" {
+		return "off"
+	}
+	if n, err := strconv.Atoi(value); err == nil && n >= 0 {
+		return strconv.Itoa(n)
+	}
+	return "off"
 }
 
 func boolOrDefault(ptr *bool, def bool) bool {

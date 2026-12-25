@@ -65,11 +65,11 @@ flowchart LR
 
 ### 方式二：从 GitHub Releases 下载预编译包
 1. 前往 [Releases](https://github.com/jianli9158/cpa-plugin-gemini-web2api/releases) 下载对应平台的压缩包：
-   - macOS Apple Silicon: `gemini-web2api_1.0.13_darwin_arm64.zip`
-   - macOS Intel: `gemini-web2api_1.0.13_darwin_amd64.zip`
-   - Linux x86_64: `gemini-web2api_1.0.13_linux_amd64.zip`
-   - Linux ARM64: `gemini-web2api_1.0.13_linux_arm64.zip`
-   - Windows x86_64: `gemini-web2api_1.0.13_windows_amd64.zip`
+   - macOS Apple Silicon: `gemini-web2api_1.0.14_darwin_arm64.zip`
+   - macOS Intel: `gemini-web2api_1.0.14_darwin_amd64.zip`
+   - Linux x86_64: `gemini-web2api_1.0.14_linux_amd64.zip`
+   - Linux ARM64: `gemini-web2api_1.0.14_linux_arm64.zip`
+   - Windows x86_64: `gemini-web2api_1.0.14_windows_amd64.zip`
 2. 解压出动态库文件（`gemini-web2api.dylib` / `gemini-web2api.so` / `gemini-web2api.dll`），放入 CLIProxyAPI 的插件目录：
    ```text
    plugins/<goos>/<goarch>/gemini-web2api.{dylib,so,dll}
@@ -114,6 +114,11 @@ plugins:
       model_accounts: ""
       first_event_hedge: "auto"
       first_event_hedge_models: "gemini-4-carbon,gemini-4-argon"
+      first_event_timeout: "off"
+      task_thinking: false
+      max_account_switches: ""
+      max_quota_switches: "off"
+      account_switch_interval: "off"
       account_cooldown: "2m"
       session_ttl: "30m"
       init_timeout: "20s"
@@ -134,6 +139,11 @@ plugins:
 | `model_accounts` | `string` | `""` | 按模型限定可用账号（如 `gemini-4-carbon:acc1|acc2`） |
 | `first_event_hedge` | `string` | `"auto"` | 首事件备用请求方式（`auto` / `off` / 毫秒或秒数如 `15s`） |
 | `first_event_hedge_models` | `string` | `"gemini-4-carbon,gemini-4-argon"` | 启用首事件备用请求的模型列表 |
+| `first_event_timeout` | `string` | `"off"` | 单次尝试等待首个上游事件的最长时间（`off` 或正整数秒），超时后换号或触发备用请求 |
+| `task_thinking` | `bool` | `false` | 在 `/v1/models` 为 `-task` 模型列出同模型的 Chat 思考强度，并允许 `-task` 请求显式指定思考档位 |
+| `max_account_switches` | `string` | `""` | 非额度失败时单请求最多换号次数；留空表示每个可用账号各试一次，`0` 表示不换号，正整数为上限 |
+| `max_quota_switches` | `string` | `"off"` | 额度用尽时单请求最多换号次数；`off` 不限，`0` 不换号，正整数为上限 |
+| `account_switch_interval` | `string` | `"off"` | 同一请求内换号前的最短等待间隔（`off` 或正整数秒） |
 | `account_cooldown` | `string` | `"2m"` | 账号触发限流或异常后的默认冷却时长 |
 | `session_ttl` | `string` | `"30m"` | 多轮对话上下文绑定同一账号的保持时长 |
 | `init_timeout` | `string` | `"20s"` | 单个账号初始化探测超时时长 |
